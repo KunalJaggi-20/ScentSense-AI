@@ -15,3 +15,6 @@ __pycache__/
 .idea/
 .env
 .env.*
+
+# Optional standalone browser preview
+ScentSense-Preview.html

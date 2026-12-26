@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8fcf9">
+  <title>ScentSense AI · Molecular scent predictor</title>
+  <meta name="description" content="Explore the scent of a molecule. Enter a SMILES string to see three predicted scent notes and how similar molecules voted.">
+  <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="model-data.js"></script>
+  <script defer src="predictor.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body id="predictor">
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="icon-github" viewBox="0 0 24 24">
+      <path fill="currentColor" stroke="none" d="M12 .7a11.56 11.56 0 0 0-3.66 22.52c.58.11.79-.25.79-.56v-2.15c-3.22.7-3.91-1.36-3.91-1.36-.52-1.35-1.29-1.71-1.29-1.71-1.06-.72.08-.71.08-.71 1.17.08 1.78 1.19 1.78 1.19 1.03 1.78 2.71 1.26 3.38.97.11-.75.41-1.26.74-1.55-2.57-.29-5.29-1.29-5.29-5.73 0-1.26.45-2.3 1.2-3.11-.12-.29-.52-1.47.12-3.07 0 0 .98-.31 3.18 1.19a11 11 0 0 1 5.79 0c2.21-1.5 3.18-1.19 3.18-1.19.64 1.6.24 2.78.12 3.07.76.81 1.21 1.85 1.21 3.11 0 4.46-2.72 5.43-5.31 5.72.41.36.78 1.07.78 2.16v3.17c0 .31.2.67.79.56A11.56 11.56 0 0 0 12 .7Z"/>
+    </symbol>
+    <symbol id="icon-history" viewBox="0 0 24 24"><path d="M3 4v5h5M3.5 9a9 9 0 1 1 .9 8M12 7v5l3 2"/></symbol>
+    <symbol id="icon-x" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="icon-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15.5 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></symbol>
+    <symbol id="icon-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="icon-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="icon-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5m0-9v.4"/></symbol>
+    <symbol id="icon-molecule" viewBox="0 0 24 24"><path d="m3 7.5 6.5-3.8L16 7.5v7.6l-6.5 3.8L3 15.1zM16 7.5l5-2.9M16 15.1l5 3M6 9.2l3.5-2M9.5 15.6l3.5-2"/></symbol>
+    <symbol id="icon-spark" viewBox="0 0 24 24"><path d="M10 3.8c1.1 6.4 2.3 7.6 8.4 8.8-6.1 1.2-7.3 2.4-8.4 8.7-1.2-6.3-2.5-7.5-8.5-8.7C7.5 11.4 8.8 10.2 10 3.8ZM19 2v6m-3-3h6"/></symbol>
+    <symbol id="icon-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v2"/></symbol>
+    <symbol id="icon-book" viewBox="0 0 24 24"><path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1zm0 0v14"/></symbol>
+  </svg>
+  <header>
+    <div class="wrap topbar">
+      <a class="brand" href="#predictor" aria-label="ScentSense AI home"><img src="assets/mark.svg" alt="" width="41" height="41">ScentSense<span>AI</span></a>
+      <nav aria-label="Main" id="navigation">
+        <a href="#predictor" aria-current="page">Predictor</a>
+        <button data-dialog="guide">How it works</button>
+        <button data-dialog="model">Model details</button>
+      </nav>
+      <div class="actions">
+        <button class="with-icon" data-dialog="history" aria-label="Prediction history"><svg class="icon" aria-hidden="true"><use href="#icon-history"/></svg><span>History</span></button>
+        <a class="with-icon github" href="https://github.com/KunalJaggi-20/ScentSense-AI" target="_blank" rel="noopener noreferrer" aria-label="ScentSense AI on GitHub"><svg class="icon" aria-hidden="true"><use href="#icon-github"/></svg><span>GitHub</span></a>
+        <button id="menu" aria-label="Menu" aria-controls="navigation" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#icon-menu"/></svg></button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section class="hero" aria-labelledby="headline">
+      <div class="wrap stage">
+        <div class="art"><img src="assets/botanical.webp" width="1536" height="1024" alt="" fetchpriority="high"></div>
+        <div class="entry">
+          <h1 id="headline">What does a<br>molecule <em>smell like?</em></h1>
+          <p class="intro">Enter a <button class="explain" data-dialog="smiles">SMILES string</button> to predict a molecule’s top three scent notes.</p>
+          <form id="form" novalidate>
+            <div class="search">
+              <div class="field">
+                <svg class="icon" aria-hidden="true"><use href="#icon-molecule"/></svg>
+                <input id="smiles" name="smiles" aria-label="SMILES string" aria-describedby="problem" type="text" placeholder="Paste a SMILES string" autocomplete="off" autocapitalize="off" spellcheck="false" value="CC1CCC(C(C)C)C(O)C1">
+                <button class="clear" id="clear" type="button" aria-label="Clear SMILES"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
+              </div>
+              <button class="predict with-icon" type="submit"><svg class="icon" aria-hidden="true"><use href="#icon-spark"/></svg>Predict scent</button>
+            </div>
+            <p class="error" id="problem" role="alert" hidden></p>
+          </form>
+          <div class="examples" id="examples" role="group" aria-label="Example molecules"><span>Try an example</span></div>
+          <noscript><p>Enable JavaScript in your browser to run the predictor.</p></noscript>
+        </div>
+      </div>
+    </section>
+    <section class="wrap results" id="results" aria-labelledby="heading" hidden>
+      <div class="result-heading">
+        <h2 id="heading">Scent profile <span class="for" id="for"></span></h2>
+        <button id="copy" class="copy with-icon" aria-label="Copy results"><svg class="icon" aria-hidden="true"><use href="#icon-copy"/></svg><span>Copy results</span></button>
+      </div>
+      <p id="training" class="match" hidden>This input matches a training example’s text patterns. Its scores may be higher as a result.</p>
+      <ol class="cards" id="cards"></ol>
+      <div class="fineprint">
+        <button class="with-icon" data-dialog="scores"><svg class="icon" aria-hidden="true"><use href="#icon-info"/></svg>How to read these scores</button>
+        <span class="with-icon"><svg class="icon" aria-hidden="true"><use href="#icon-lock"/></svg>Predictions run in your browser</span>
+      </div>
+    </section>
+    <p id="announce" class="sr-only" role="status"></p>
+  </main>
+  <footer class="wrap">
+    <span>ScentSense AI <span aria-hidden="true">·</span> <a href="https://github.com/KunalJaggi-20" target="_blank" rel="noopener noreferrer">Kunal Jaggi</a></span>
+    <a href="https://github.com/KunalJaggi-20/ScentSense-AI/blob/main/ScentSense_AI.ipynb" target="_blank" rel="noopener noreferrer" class="with-icon"><svg class="icon" aria-hidden="true"><use href="#icon-book"/></svg>View notebook</a>
+  </footer>
+
+  <dialog id="panel" aria-labelledby="panel-title">
+    <div class="panel-content">
+      <div class="dialog-header">
+        <h2 id="panel-title"></h2>
+        <button class="close" aria-label="Close dialog" autofocus><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
+      </div>
+      <div id="panel-body"></div>
+    </div>
+  </dialog>
+  <template id="guide-template">
+    <ol class="method">
+      <li><strong>Start with one molecule</strong><p>Choose an example or paste a SMILES string. It describes the atoms and bonds in a molecule using text.</p></li>
+      <li><strong>Find similar patterns</strong><p>The model reads groups of two to five characters and compares them with 3,986 training examples. It picks the 15 closest matches.</p></li>
+      <li><strong>Rank the scent notes</strong><p>Each match votes for its recorded smells. Closer matches have a stronger vote. The three notes with the most support appear in your scent profile.</p></li>
+    </ol>
+    <p class="aside">The model estimates how a single molecule might smell. It can’t sample the air or predict a perfume blend.</p>
+  </template>
+  <template id="smiles-template">
+    <p>SMILES is a way to write a molecule’s structure as text. Letters stand for atoms, parentheses mark branches and matching numbers close rings.</p>
+    <p>For example, the code below represents menthol without specifying its three-dimensional orientation.</p>
+    <code>CC1CCC(C(C)C)C(O)C1</code>
+    <p>Copy a SMILES string from a compound record on <a href="https://pubchem.ncbi.nlm.nih.gov/" target="_blank" rel="noopener noreferrer">PubChem</a> or try one of the examples. Keep uppercase and lowercase letters as shown.</p>
+    <p class="aside">Basic input checks catch common typos. They can’t confirm that a chemical structure is valid.</p>
+  </template>
+  <template id="scores-template">
+    <p>Each percentage shows the share of weighted votes a note received from the 15 closest matches. A closer match has more influence.</p>
+    <div id="breakdown"></div>
+    <p>One molecule can have several scent notes, so the scores can add up to more than 100%.</p>
+    <p class="aside">Scores show support among similar examples. They don’t measure scent intensity or the probability that a prediction is correct.</p>
+  </template>
+  <template id="model-template">
+    <p>ScentSense uses the <a href="https://github.com/BioMachineLearning/openpom" target="_blank" rel="noopener noreferrer">OpenPOM dataset</a> of 4,983 molecules and 138 possible scent labels. The notebook reserved 997 molecules for testing.</p>
+    <div class="stats">
+      <div><strong>82.7%</strong><span>Hit rate at 3</span></div>
+      <div><strong>49.9%</strong><span>Precision at 3</span></div>
+    </div>
+    <p>At least one of the three predictions matched a recorded label for <strong>825 of 997</strong> test molecules. Across all individual guesses, 49.9% matched.</p>
+    <details><summary>Training and limitations</summary>
+      <p>The notebook uses a random 80/20 split with seed 42. Character TF-IDF features capture repeated text patterns. A nearest-neighbor regressor ranks 15 matches by cosine similarity and weights each vote by the cube of that similarity.</p>
+      <p>Related molecules may occur in both sets. The same molecule can be written in different ways and produce different estimates. The model doesn’t simulate human smell receptors.</p>
+    </details>
+    <a class="with-icon source" href="https://github.com/KunalJaggi-20/ScentSense-AI/blob/main/ScentSense_AI.ipynb" target="_blank" rel="noopener noreferrer"><svg class="icon" aria-hidden="true"><use href="#icon-book"/></svg>View the original notebook</a>
+  </template>
+  <template id="history-template">
+    <p>Predictions you run here stay in this tab until you reload or close it.</p>
+    <div id="recents"></div>
+    <button class="text-action" id="clear-history">Clear history</button>
+  </template>
+  <template id="copy-template"><p>Select and copy the result below.</p><textarea id="manual-copy" rows="7" readonly aria-label="Prediction summary"></textarea></template>
+</body>
+</html>

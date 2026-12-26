@@ -1,0 +1,2 @@
+# Generated numeric model data is rebuilt with tools/export_model.py.
+dist/model-data.js -diff linguist-generated=true

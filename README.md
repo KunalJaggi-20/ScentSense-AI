@@ -4,6 +4,28 @@ Predict three possible smell descriptions for a single molecule from its **SMILE
 
 For the held-out menthol example, the notebook predicts **mint**, **herbal** and **cooling**. All three appear in the recorded labels for this example.
 
+## Try the website
+
+Download or clone the project and open [dist/index.html](dist/index.html) in a modern browser. Keep the other files in `dist` alongside it. The website runs offline without Python or a server.
+
+1. Try **Menthol**, **Vanillin**, **Limonene** or **Geraniol**, or paste a SMILES string and select **Predict scent**.
+2. Open **How to read these scores** to see how many of the 15 nearest examples voted for each note. A single example can vote for several notes. The percentages measure weighted support, so they can add up to more than 100%.
+3. **History** keeps the latest 20 distinct inputs in the current tab until you clear the list, reload or close the page.
+
+The artwork illustrates scent notes. It does not show the molecular structure of the input. The website checks for common typing mistakes and accepts a single connected structure up to 512 characters long. It skips dot-separated structures, including some salts. Use a chemistry tool to verify the structure itself.
+
+### Website development
+
+The static site lives in `dist/`. The browser reconstructs the notebook's TF-IDF vectors from the exported counts in `model-data.js` and runs the weighted vote in `predictor.js`. No prediction requests leave the browser. When several neighbors tie for the last place, the website keeps their training order. Scikit-learn may select a different tied neighbor, so individual scores and rankings can vary.
+
+To regenerate the fitted data, place the [dataset](#dataset) beside the notebook and install the Python dependencies. The optional tests use Node.js 20 or newer. The final command creates a single, portable HTML copy with the model and illustrations embedded.
+
+```bash
+python3 tools/export_model.py
+node --test tests/predictor.test.js
+python3 tools/preview.py
+```
+
 ## Run the notebook
 
 Open the project folder in an editor such as Antigravity IDE. Use its terminal to run the commands below from the folder containing `ScentSense_AI.ipynb`. GitHub displays a preview of the notebook. Run it locally to change the input.
