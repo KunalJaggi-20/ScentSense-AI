@@ -1,63 +1,88 @@
 # ScentSense AI
 
-Predict three possible smell descriptions for a single molecule from its **SMILES** string, a text representation of its chemical structure. The notebook runs on a CPU. It compares character patterns in molecular codes and uses the smell labels of similar examples.
+Enter a **SMILES string** for one molecule to predict three possible scent notes. Version 2 reads the connections between atoms and uses kernel ridge regression to score 138 smell descriptions. The website runs offline.
 
-For the held-out menthol example, the notebook predicts **mint**, **herbal** and **cooling**. All three appear in the recorded labels for this example.
+## Try the predictor
 
-## Try the website
+Download or clone the project and open [dist/index.html](dist/index.html) in a modern browser. Keep the other files in `dist` alongside it. No Python installation or server is needed to use the website.
 
-Download or clone the project and open [dist/index.html](dist/index.html) in a modern browser. Keep the other files in `dist` alongside it. The website runs offline without Python or a server.
+- Select **Menthol**, **Vanillin**, **Limonene** or **Geraniol**, or enter a SMILES code and select **Predict scent**.
+- Select **How to read these scores** to compare the predictions with the recorded labels of the 15 closest training examples.
+- **History** keeps up to 20 distinct inputs in the current tab. Reloading, closing the page or clearing the history removes them.
 
-1. Try **Menthol**, **Vanillin**, **Limonene** or **Geraniol**, or paste a SMILES string and select **Predict scent**.
-2. Open **How to read these scores** to see how many of the 15 nearest examples voted for each note. A single example can vote for several notes. The percentages measure weighted support, so they can add up to more than 100%.
-3. **History** keeps the latest 20 distinct inputs in the current tab until you clear the list, reload or close the page.
+For example, enter `CC1CCC(C(C)C)C(O)C1` for menthol. The model returns **mint**, **herbal** and **floral**. The dataset lists mint and herbal. It does not list floral for this molecule.
 
-The artwork illustrates scent notes. It does not show the molecular structure of the input. The website checks for common typing mistakes and accepts a single connected structure up to 512 characters long. It skips dot-separated structures, including some salts. Use a chemistry tool to verify the structure itself.
+## How the model works
 
-### Website development
+The [structure parser](scentsense/features.py) turns the code into a graph of atoms and bonds. For instance, `CCO` and `OCC` produce the same graph fingerprint even though the characters appear in a different order.
 
-The static site lives in `dist/`. The browser reconstructs the notebook's TF-IDF vectors from the exported counts in `model-data.js` and runs the weighted vote in `predictor.js`. No prediction requests leave the browser. When several neighbors tie for the last place, the website keeps their training order. Scikit-learn may select a different tied neighbor, so individual scores and rankings can vary.
-
-To regenerate the fitted data, place the [dataset](#dataset) beside the notebook and install the Python dependencies. The optional tests use Node.js 20 or newer. The final command creates a single, portable HTML copy with the model and illustrations embedded.
-
-```bash
-python3 tools/export_model.py
-node --test tests/predictor.test.js
-python3 tools/preview.py
+```mermaid
+flowchart TD
+    A["SMILES string"] --> B["Atom and bond graph"]
+    B --> C["Atom neighborhoods"]
+    B --> D["Bond paths"]
+    B --> E["Atom pair distances"]
+    B --> F["Whole molecule features"]
+    C --> G["Average structural similarity"]
+    D --> G
+    E --> G
+    F --> G
+    G --> H["Kernel ridge regression"]
+    H --> I["Three highest scoring notes"]
 ```
+
+The [Python model](scentsense/model.py) compares the query to each of 3,986 training molecules. It averages four measures of similarity with equal weights.
+
+| View | Features | Similarity |
+| --- | --- | --- |
+| Atom neighborhoods | Counts of patterns out to two bonds from each atom | Tanimoto on square-root counts |
+| Bond paths | Counts of simple paths one to six bonds long | Sum of minimum counts divided by sum of maximum counts |
+| Atom pairs | Presence of atom types at each shortest-path distance | Jaccard |
+| Whole molecule | 21 features including atom counts, branching, graph diameter and ring information | Gaussian kernel on scaled features |
+
+The model learns a coefficient for each training example and smell label. It fits all labels together with regularization set to 0.6, after subtracting each label’s training frequency. At prediction time it combines the similarities with those coefficients and adds back the label frequencies.
+
+Scores rank the labels. They can exceed 1 and do not represent probabilities or scent intensities. The 15 closest molecules are shown for context only. The original model used a weighted vote from 15 neighbors based on character TF-IDF.
+
+## Measured performance
+
+The original and new models use the **same 997 held-out rows** of the OpenPOM dataset. The split is random, with 20% reserved for testing and seed 42. The label text and recorded tags of the test molecules are excluded from training.
+
+| Method | First guess correct | At least one correct in top 3 | Correct individual guesses |
+| --- | ---: | ---: | ---: |
+| Original text neighbors | 64.6% | 82.7% (825/997) | 49.9% (1,493/2,991) |
+| Structure + kernel ridge | **70.5%** | **87.9% (876/997)** | **56.6% (1,692/2,991)** |
+
+The model got at least one label right for **51 more molecules** and made **199 more correct individual guesses**. A hit means one or more of the three notes was recorded. Precision at 3 counts each of the three guesses individually. Some molecules improved and others regressed. For example, the original third guess for menthol was cooling, which did match.
+
+The test includes 28 disconnected records such as salts to preserve the original comparison. On the **969 connected test structures** accepted by the website, the hit rate increased from 82.9% to 88.0% and precision at 3 increased from 50.6% to 57.4%. The [cross-runtime check](tests/check_browser.py) compares all 969 predictions and neighbor counts against Python.
+
+During development, five-fold validation on the 3,986 training rows gave 83.5% and 89.2% hit rates for the original and new models respectively. Precision at 3 was 49.1% and 56.1%. The validation folds shuffle with seed 19 and refit shared features and weights on each fold. Model settings were chosen on training data. The benchmark has been used before. It is not an independent external evaluation.
 
 ## Run the notebook
 
-Open the project folder in an editor such as Antigravity IDE. Use its terminal to run the commands below from the folder containing `ScentSense_AI.ipynb`. GitHub displays a preview of the notebook. Run it locally to change the input.
+Open the project root in your editor and keep the [scentsense](scentsense) package beside [ScentSense_AI.ipynb](ScentSense_AI.ipynb). The notebook includes training, validation, test results and an editable prediction in **step 7**.
 
-### Existing Anaconda environment on macOS
-
-If Anaconda is installed at `/opt/anaconda3` and includes the packages in [requirements.txt](requirements.txt), run the notebook interactively with this command.
-
-```bash
-/opt/anaconda3/bin/ipython -i ScentSense_AI.ipynb
-```
-
-When you see the `In [1]:` prompt, try the two lines below. Each call returns a list of predicted labels.
-
-```python
-predict_smell('CC1CCC(C(C)C)C(O)C1')
-predict_smell('CC(C)Oc1cc(C=O)ccc1O')
-```
-
-The first example should return `['mint', 'herbal', 'cooling']`. The second should return `['vanilla', 'sweet', 'creamy']`. Only vanilla matches the recorded labels for the second example. Type `exit` to return to the terminal.
-
-To work through the code one cell at a time, use this command in the terminal.
+With the existing Anaconda installation on macOS, run either of these from the project root.
 
 ```bash
 /opt/anaconda3/bin/jupyter-notebook ScentSense_AI.ipynb
 ```
 
-In the browser, select **Run → Run All Cells**. In step 7, replace the text between the quotes with a valid SMILES string and press **Shift + Enter**. Save your changes. Use one editor at a time for the same notebook.
+For an interactive terminal session, run the following.
 
-### Fresh setup on macOS or Linux
+```bash
+/opt/anaconda3/bin/ipython -i ScentSense_AI.ipynb
+```
 
-With Python 3.12 or newer, create an isolated environment in the project folder and install the dependencies.
+At the IPython prompt, try these calls.
+
+```python
+predict_smell('CC1CCC(C(C)C)C(O)C1')
+predict_smell('CC(C)Oc1cc(C=O)ccc1O', show_scores=True)
+```
+
+For a fresh Python 3.12+ environment on macOS or Linux, use the following commands.
 
 ```bash
 python3 -m venv .venv
@@ -66,44 +91,41 @@ python -m pip install -r requirements.txt
 python -m notebook ScentSense_AI.ipynb
 ```
 
-For the terminal version, run `python -m IPython -i ScentSense_AI.ipynb` in the activated environment.
-
 ### Dataset
 
-The notebook looks for a local copy of `curated_GS_LF_merged_4983.csv` before reading the [OpenPOM CSV](https://raw.githubusercontent.com/ARY2260/openpom/main/openpom/data/curated_datasets/curated_GS_LF_merged_4983.csv) online. A fresh clone needs internet access for this step. For offline use, download the CSV and place it beside the notebook. Git ignores the local dataset.
+The notebook uses a local copy of `curated_GS_LF_merged_4983.csv` when available. Otherwise it reads the [OpenPOM CSV](https://raw.githubusercontent.com/ARY2260/openpom/main/openpom/data/curated_datasets/curated_GS_LF_merged_4983.csv) online. To work offline, regenerate the export or run the parity test, download the CSV into the project root. Git ignores the local CSV.
 
-## How the prediction works
+### Reproduce the results and update the website
 
-1. pandas loads 4,983 examples with 138 possible smell labels. A repeatable split reserves 997 examples for testing.
-2. A TF-IDF vectorizer learns two- to five-character patterns from the 3,986 training strings. It uses the same encoding for each query.
-3. A scikit-learn nearest-neighbour model compares the encoded query with the training rows using cosine similarity. The 15 closest examples vote for their labels. Closer examples carry more weight.
-4. NumPy ranks the scores and returns the top three labels.
+The first command prints five-fold validation, held-out metrics and paired bootstrap intervals for the improvement. The second refits on the training rows and exports numerical data to the website. The third creates a single HTML file for offline use.
 
-## Test results
+```bash
+python -m scentsense.evaluation
+python tools/export_model.py
+python tools/preview.py
+```
 
-On the random 80/20 split with seed 42, the model found at least one recorded label for **825 of 997** test molecules. Always guessing the three most frequent training labels yielded 626 hits.
+The browser uses [structure.js](dist/structure.js) and [predictor.js](dist/predictor.js). It stores the fitted coefficients as 32-bit floats. To run the tests, use Python and Node.js 20 or newer.
 
-| Method | Hit rate at 3 | Precision at 3 |
-| --- | ---: | ---: |
-| Most frequent labels | 62.8% | 32.3% |
-| Weighted nearest neighbours | 82.7% | 49.9% |
-
-Hit rate measures how often at least one of the three guesses matched. Precision measures the fraction of all guesses that matched. A label can be missing from the source data. The weighted scores rank labels and do not measure odour intensity.
-
-To inspect errors, run the notebook and change `example` in step 5. Try `252` for three matches, `6` for a partial match or `0` for a miss.
+```bash
+python -m unittest discover -s tests
+node --test tests/predictor.test.js
+python tests/check_browser.py
+```
 
 ## Limits
 
-The model works with SMILES text for individual molecules. It cannot look up a chemical name, check chemical validity or sense the air. Different text representations of the same molecule can lead to different results. The random split may put closely related molecules in both sets. A stronger evaluation would hold out entire chemical families.
-
-## Walkthrough
-
-![The menthol example shows how a SMILES query becomes three smell predictions.](docs/ScentSense_Explained.png)
+- Inputs must be a single connected structure with at least two atoms and at most 512 characters. The parser handles a subset of SMILES, catches common mistakes and does not guarantee chemical validity.
+- The model ignores stereochemistry and does not standardize every equivalent SMILES representation. Related molecules can appear in both training and testing. New chemical families can be harder to predict.
+- A warning appears if the closest training similarity falls below the fifth percentile of training molecules’ best non-self similarities. This flags unusual inputs without changing their scores.
+- Inputs matching a training fingerprint are marked. Avoid using them as evidence of performance on unseen structures.
+- The artwork illustrates scents. The website cannot sample the air, look up chemical names or predict the smell of mixtures.
 
 ## References
 
 - [OpenPOM project and dataset](https://github.com/BioMachineLearning/openpom)
-- [DeepChem tutorial on odour prediction](https://deepchem.io/tutorials/predict-multi-label-odor-descriptors-using-openpom/)
+- [DeepChem tutorial on odor prediction](https://deepchem.io/tutorials/predict-multi-label-odor-descriptors-using-openpom/)
 - [Lee et al., A principal odor map unifies diverse tasks in olfactory perception, Science, 2023](https://doi.org/10.1126/science.ade4401)
+- [Original text-neighbor model walkthrough](docs/ScentSense_Explained.png)
 
-This project uses the OpenPOM dataset with a separate nearest-neighbour baseline. The reported metrics belong to this notebook.
+The metrics above describe this project’s own models on the OpenPOM dataset.

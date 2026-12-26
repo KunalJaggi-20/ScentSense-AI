@@ -27,7 +27,8 @@ const recent = new Map();
 let result;
 let copyTimer;
 const titleCase = word => word.charAt(0).toUpperCase() + word.slice(1);
-const percent = value => Math.round(value * 100) + "%";
+const formatScore = value => value.toFixed(Math.abs(value) < .01 ? 3 : 2);
+const percent = value => (value * 100).toFixed(1) + "%";
 
 function child(parent, tag, text, className) {
   const node = document.createElement(tag);
@@ -77,10 +78,11 @@ function renderNote(note, rank) {
     item.append(motif(note.name));
   }
   const score = child(item, "div", "", "score");
-  child(score, "strong", percent(note.score));
-  child(score, "span", "weighted vote");
+  child(score, "strong", formatScore(note.score));
+  child(score, "span", "model score");
   const bar = child(item, "div", "", "track");
-  child(bar, "i").style.width = (note.score * 100) + "%";
+  const maximum = Math.max(1, result.notes[0].score);
+  child(bar, "i").style.width = (Math.max(0, note.score) / maximum * 100) + "%";
 }
 
 function showError(message) {
@@ -135,8 +137,9 @@ function run(input, remember = true) {
   el("cards").replaceChildren();
   result.notes.forEach(renderNote);
   el("training").hidden = !result.trainingMatch;
+  el("unfamiliar").hidden = !result.lowSimilarity;
   if (remember) {
-    el("announce").textContent = "Predicted notes. " + summary();
+    el("announce").textContent = "Predicted notes. " + summary() + " " + warning();
     requestAnimationFrame(() => {
       const results = el("results");
       if (results.getBoundingClientRect().bottom > window.innerHeight) {
@@ -146,8 +149,14 @@ function run(input, remember = true) {
   }
 }
 
+function warning() {
+  if (result.trainingMatch) return el("training").textContent;
+  if (result.lowSimilarity) return el("unfamiliar").textContent;
+  return "";
+}
+
 function summary() {
-  return result.notes.map(n => titleCase(n.name) + " " + percent(n.score)).join(", ");
+  return result.notes.map(n => titleCase(n.name) + " " + formatScore(n.score)).join(", ");
 }
 
 function historyList() {
@@ -172,11 +181,20 @@ function showDialog(key) {
   el("panel-title").textContent = titles[key];
   el("panel-body").replaceChildren(el(key + "-template").content.cloneNode(true));
   if (key === "scores") {
+    el("closest").textContent = result.similarity.toFixed(2);
     for (const note of result.notes) {
       const row = child(el("breakdown"), "div", "", "breakdown-row");
-      child(row, "strong", titleCase(note.name) + " · " + percent(note.score));
-      child(row, "span", note.count + " of 15 matches voted for it");
+      child(row, "strong", titleCase(note.name) + " · " + formatScore(note.score));
+      child(row, "span", note.count + " of 15 have this label");
     }
+  }
+  if (key === "model" && globalThis.scentMetrics) {
+    const { all, connected } = globalThis.scentMetrics;
+    el("hit-rate").textContent = percent(all.hit3);
+    el("precision").textContent = percent(all.precision3);
+    el("test-count").textContent = all.hits + " of " + all.molecules;
+    el("top-one").textContent = percent(all.top1);
+    el("single-count").textContent = connected.hits + " of " + connected.molecules;
   }
   if (key === "history") historyList();
   panel.showModal();
@@ -187,8 +205,8 @@ el("copy").addEventListener("click", async () => {
   const current = result;
   const text = [
     "ScentSense AI" + (result.name ? " · " + result.name : ""),
-    result.input, summary(), "Scores show weighted votes from the 15 closest matches.",
-    result.trainingMatch ? "The text patterns match a training example." : "",
+    result.input, summary(), "Model scores rank the notes and do not measure probability or intensity.",
+    warning(),
   ].filter(Boolean).join("\n");
   try {
     await navigator.clipboard.writeText(text);

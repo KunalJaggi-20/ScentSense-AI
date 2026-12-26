@@ -5,10 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f8fcf9">
   <title>ScentSense AI · Molecular scent predictor</title>
-  <meta name="description" content="Explore the scent of a molecule. Enter a SMILES string to see three predicted scent notes and how similar molecules voted.">
+  <meta name="description" content="Explore the scent of a molecule. Enter a SMILES string to see three predicted scent notes and explore structurally similar examples.">
   <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
   <script defer src="model-data.js"></script>
+  <script defer src="structure.js"></script>
   <script defer src="predictor.js"></script>
   <script defer src="app.js"></script>
 </head>
@@ -71,7 +72,8 @@
         <h2 id="heading">Scent profile <span class="for" id="for"></span></h2>
         <button id="copy" class="copy with-icon" aria-label="Copy results"><svg class="icon" aria-hidden="true"><use href="#icon-copy"/></svg><span>Copy results</span></button>
       </div>
-      <p id="training" class="match" hidden>This input matches a training example’s text patterns. Its scores may be higher as a result.</p>
+      <p id="training" class="match" hidden>This structure matches a training fingerprint. Its scores may be higher as a result.</p>
+      <p id="unfamiliar" class="match caution" hidden>Few training molecules resemble this structure. Treat these predictions with extra caution.</p>
       <ol class="cards" id="cards"></ol>
       <div class="fineprint">
         <button class="with-icon" data-dialog="scores"><svg class="icon" aria-hidden="true"><use href="#icon-info"/></svg>How to read these scores</button>
@@ -82,7 +84,7 @@
   </main>
   <footer class="wrap">
     <span>ScentSense AI <span aria-hidden="true">·</span> <a href="https://github.com/KunalJaggi-20" target="_blank" rel="noopener noreferrer">Kunal Jaggi</a></span>
-    <a href="https://github.com/KunalJaggi-20/ScentSense-AI/blob/main/ScentSense_AI.ipynb" target="_blank" rel="noopener noreferrer" class="with-icon"><svg class="icon" aria-hidden="true"><use href="#icon-book"/></svg>View notebook</a>
+    <a href="https://github.com/KunalJaggi-20/ScentSense-AI/blob/9853cd83798121fb5083a7c818167f86cc93d2b7/ScentSense_AI.ipynb" target="_blank" rel="noopener noreferrer" class="with-icon"><svg class="icon" aria-hidden="true"><use href="#icon-book"/></svg>Original model</a>
   </footer>
 
   <dialog id="panel" aria-labelledby="panel-title">
@@ -97,8 +99,8 @@
   <template id="guide-template">
     <ol class="method">
       <li><strong>Start with one molecule</strong><p>Choose an example or paste a SMILES string. It describes the atoms and bonds in a molecule using text.</p></li>
-      <li><strong>Find similar patterns</strong><p>The model reads groups of two to five characters and compares them with 3,986 training examples. It picks the 15 closest matches.</p></li>
-      <li><strong>Rank the scent notes</strong><p>Each match votes for its recorded smells. Closer matches have a stronger vote. The three notes with the most support appear in your scent profile.</p></li>
+      <li><strong>Compare structures</strong><p>The code becomes a map of atoms and bonds. The model compares nearby atoms, paths between them, distances and overall features with 3,986 training examples.</p></li>
+      <li><strong>Rank the scent notes</strong><p>The model learned which structural patterns tend to go with each of 138 smell descriptions. Your profile shows the three highest-scoring notes.</p></li>
     </ol>
     <p class="aside">The model estimates how a single molecule might smell. It can’t sample the air or predict a perfume blend.</p>
   </template>
@@ -110,23 +112,25 @@
     <p class="aside">Basic input checks catch common typos. They can’t confirm that a chemical structure is valid.</p>
   </template>
   <template id="scores-template">
-    <p>Each percentage shows the share of weighted votes a note received from the 15 closest matches. A closer match has more influence.</p>
+    <p>Higher scores mean the model ranks a note more strongly. Scores can exceed 1. They don’t measure probability or scent intensity.</p>
+    <p>The closest training structure has a similarity of <strong id="closest"></strong> on a scale from 0 to 1. A value of 1 means the fingerprints match.</p>
+    <p>Here’s how often each note appears among the 15 closest training examples.</p>
     <div id="breakdown"></div>
-    <p>One molecule can have several scent notes, so the scores can add up to more than 100%.</p>
-    <p class="aside">Scores show support among similar examples. They don’t measure scent intensity or the probability that a prediction is correct.</p>
+    <p class="aside">These counts give context. The model uses all 3,986 training examples to calculate its scores.</p>
   </template>
   <template id="model-template">
     <p>ScentSense uses the <a href="https://github.com/BioMachineLearning/openpom" target="_blank" rel="noopener noreferrer">OpenPOM dataset</a> of 4,983 molecules and 138 possible scent labels. The notebook reserved 997 molecules for testing.</p>
     <div class="stats">
-      <div><strong>82.7%</strong><span>Hit rate at 3</span></div>
-      <div><strong>49.9%</strong><span>Precision at 3</span></div>
+      <div><strong id="hit-rate"></strong><span>Hit rate at 3</span></div>
+      <div><strong id="precision"></strong><span>Precision at 3</span></div>
     </div>
-    <p>At least one of the three predictions matched a recorded label for <strong>825 of 997</strong> test molecules. Across all individual guesses, 49.9% matched.</p>
+    <p>At least one prediction matched a recorded label for <strong id="test-count"></strong> test molecules. The first guess matched for <strong id="top-one"></strong>. Precision counts matches across all three guesses.</p>
     <details><summary>Training and limitations</summary>
-      <p>The notebook uses a random 80/20 split with seed 42. Character TF-IDF features capture repeated text patterns. A nearest-neighbor regressor ranks 15 matches by cosine similarity and weights each vote by the cube of that similarity.</p>
-      <p>Related molecules may occur in both sets. The same molecule can be written in different ways and produce different estimates. The model doesn’t simulate human smell receptors.</p>
+      <p>Version 2 uses kernel ridge regression with four measures of structural similarity. The original text model had an 82.7% hit rate on the same random 80/20 split.</p>
+      <p>The full test includes 28 disconnected records. For connected structures accepted here, the model matched at least one note on <strong id="single-count"></strong> examples.</p>
+      <p>Related molecules can appear in both sets. The model ignores stereochemistry and cannot distinguish some molecules that smell different.</p>
     </details>
-    <a class="with-icon source" href="https://github.com/KunalJaggi-20/ScentSense-AI/blob/main/ScentSense_AI.ipynb" target="_blank" rel="noopener noreferrer"><svg class="icon" aria-hidden="true"><use href="#icon-book"/></svg>View the original notebook</a>
+    <a class="with-icon source" href="https://github.com/KunalJaggi-20/ScentSense-AI/blob/9853cd83798121fb5083a7c818167f86cc93d2b7/ScentSense_AI.ipynb" target="_blank" rel="noopener noreferrer"><svg class="icon" aria-hidden="true"><use href="#icon-book"/></svg>View the original notebook</a>
   </template>
   <template id="history-template">
     <p>Predictions you run here stay in this tab until you reload or close it.</p>
