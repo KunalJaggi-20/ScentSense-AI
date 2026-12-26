@@ -1,0 +1,17 @@
+# The notebook loads the OpenPOM CSV directly on a fresh clone.
+curated_GS_LF_merged_4983.csv
+
+# Local notebook state and environments
+.ipynb_checkpoints/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.jupyter/
+.ipython/
+.DS_Store
+.vscode/
+.idea/
+.env
+.env.*
