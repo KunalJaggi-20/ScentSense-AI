@@ -28,7 +28,7 @@ let result;
 let copyTimer;
 const titleCase = word => word.charAt(0).toUpperCase() + word.slice(1);
 const formatScore = value => value.toFixed(Math.abs(value) < .01 ? 3 : 2);
-const percent = value => (value * 100).toFixed(1) + "%";
+const percent = value => (value * 100).toFixed(2) + "%";
 
 function child(parent, tag, text, className) {
   const node = document.createElement(tag);

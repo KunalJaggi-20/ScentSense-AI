@@ -77,6 +77,100 @@
     return { atoms, edges };
   }
 
+  function smallestRing(edges, root) {
+    let best = Infinity;
+    const neighbors = edges[root];
+    for (let a = 0; a < neighbors.length - 1; a++) {
+      const start = neighbors[a][0];
+      const queue = [start], distance = new Int32Array(edges.length).fill(-1);
+      distance[start] = 0;
+      for (const i of queue) {
+        for (const [j] of edges[i]) {
+          if (j === root || distance[j] !== -1) continue;
+          distance[j] = distance[i] + 1;
+          queue.push(j);
+        }
+      }
+      for (let b = a + 1; b < neighbors.length; b++) {
+        const length = distance[neighbors[b][0]];
+        if (length >= 0) best = Math.min(best, length + 2);
+      }
+    }
+    return Number.isFinite(best) ? best : 0;
+  }
+
+  // The same 85 graph descriptors as describe() in scentsense/features.py.
+  function describe(atoms, edges, degree, codes, matrix, summary) {
+    const n = atoms.length, indices = Array.from(atoms.keys());
+    const carbon = atoms.map(a => a === "C" || a === "c");
+    const aliphatic = atoms.map(a => a === "C");
+    const hetero = carbon.map(v => !v);
+    const polar = atoms.map(a => ["O", "N", "n", "o", "nH"].includes(a));
+    const ar = atoms.map(aromatic);
+    const terminal = degree.map(d => d === 1), branch = degree.map(d => d > 2);
+    const single = edges.map(list => list.every(([, b]) => b === "-"));
+    const unsat = indices.map(i => !single[i] && !ar[i]);
+    const attached = edges.map(list => list.some(([j]) => hetero[j]));
+    const methyl = indices.map(i => aliphatic[i] && terminal[i] && single[i]);
+    const rings = indices.map(i => smallestRing(edges, i));
+    const cyclic = rings.map(size => size > 0);
+    const count = predicate => indices.filter(predicate).length;
+    const size = group => group.filter(Boolean).length;
+    const environments = new Set(indices.map(i =>
+      atoms[i] + "(" + edges[i].map(([j, bond]) => bond + atoms[j]).sort().join(",") + ")"));
+    let total = 0, squares = 0, flexible = 0;
+    for (const i of indices) {
+      for (const [j, bond] of edges[i]) {
+        if (i < j && degree[i] >= 2 && degree[j] >= 2 && bond === "-" &&
+            (!cyclic[i] || !cyclic[j])) flexible++;
+      }
+      for (const d of matrix[i]) {
+        total += d;
+        squares += d * d;
+      }
+    }
+    const mean = total / (n * n);
+    const values = [
+      n, size(carbon), size(hetero), size(aliphatic), size(ar), size(unsat), size(polar),
+      summary[2], summary[4], summary[3],
+      count(i => hetero[i] && terminal[i] && single[i]),
+      count(i => hetero[i] && terminal[i] && !single[i]), count(i => hetero[i] && !terminal[i]),
+      count(i => attached[i] && carbon[i]), count(i => aliphatic[i] && single[i]),
+      size(methyl), size(terminal), size(branch), count(i => degree[i] === 4),
+      size(cyclic), flexible, summary[15], summary[16],
+      count(i => aliphatic[i] && unsat[i] && !attached[i]),
+      count(i => aliphatic[i] && unsat[i] && attached[i]),
+      count(i => aliphatic[i] && cyclic[i]), count(i => hetero[i] && cyclic[i]),
+      count(i => hetero[i] && !polar[i]),
+      ...[3, 4, 5, 6].map(k => count(i => rings[i] === k)), count(i => rings[i] > 6),
+      count(i => terminal[i] && carbon[i]), count(i => branch[i] && carbon[i]),
+      count(i => single[i] && carbon[i] && degree[i] === 2),
+      new Set(codes).size, environments.size, environments.size / n, flexible / n, summary[20],
+      mean, Math.min(...matrix.map(row => Math.max(...row))),
+      Math.sqrt(Math.max(0, squares / (n * n) - mean ** 2)), total / 2,
+    ];
+    for (const group of [hetero, terminal, methyl, branch, polar, ar, cyclic, unsat]) {
+      if (!group.some(Boolean)) {
+        values.push(0, 0, 0, 0, 0);
+        continue;
+      }
+      const nearest = new Int32Array(n).fill(n);
+      let max = 0, within = 0, sum = 0;
+      for (const i of indices) if (group[i]) {
+        for (const j of indices) {
+          const d = matrix[i][j];
+          max = Math.max(max, d);
+          sum += d;
+          if (group[j]) within = Math.max(within, d);
+          nearest[j] = Math.min(nearest[j], d);
+        }
+      }
+      values.push(max, sum / (n * size(group)), within,
+        nearest.reduce((sum, d) => sum + d, 0) / n, Math.max(...nearest));
+    }
+    return values;
+  }
+
   function fingerprint(input) {
     const { atoms, edges } = parse(input);
     const n = atoms.length;
@@ -86,10 +180,12 @@
     for (const i of leaves) {
       for (const [j] of edges[i]) if (core[j] >= 2 && --core[j] === 1) leaves.push(j);
     }
-    const kinds = atoms.map((name, i) => {
+    const codes = atoms.map((name, i) => {
       const additional = edges[i].reduce((s, [, bond]) => s + extra(bond), 0);
-      return name + degree[i] + additional + (core[i] >= 2 ? "r" : "");
+      return name + degree[i] + additional;
     });
+    const kinds = codes.map((code, i) => code + (core[i] >= 2 ? "r" : ""));
+    const matrix = [], basic = new Map(), pairCounts = new Map();
     const circular = new Map(), paths = new Map(), pairs = new Map();
     function add(map, key) { map.set(key, (map.get(key) || 0) + 1); }
     let tokens = kinds;
@@ -105,13 +201,18 @@
       const queue = [root];
       const distance = new Int32Array(n).fill(-1);
       distance[root] = 0;
+      matrix.push(distance);
       for (const i of queue) {
         for (const [j] of edges[i]) {
           if (distance[j] !== -1) continue;
           distance[j] = distance[i] + 1;
           queue.push(j);
           if (j > root) {
-            pairs.set(distance[j] + "/" + [kinds[root], kinds[j]].sort().join(":"), 1);
+            const prefix = distance[j] + "/";
+            const key = prefix + [kinds[root], kinds[j]].sort().join(":");
+            pairs.set(key, 1);
+            add(pairCounts, key);
+            add(basic, prefix + [atoms[root], atoms[j]].sort().join(":"));
             diameter = Math.max(diameter, distance[j]);
           }
         }
@@ -146,7 +247,9 @@
       degree.reduce((s, v) => s + v, 0) / 2 - n + 1, diameter, count("C") / n,
       ar / n, hetero / n, 0,
     ];
-    return { maps: [circular, thresholds, pairs], summary };
+    const descriptors = describe(atoms, edges, degree, codes, matrix, summary);
+    return { maps: [circular, thresholds, pairs], summary, descriptors,
+      counts: { circular, paths, pairs: pairCounts, basic } };
   }
 
   globalThis.scentFingerprint = fingerprint;

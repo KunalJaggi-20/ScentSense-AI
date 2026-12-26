@@ -10,7 +10,8 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from scentsense.model import CSV, ScentModel, encode, load_data, metrics, split, top_three
+from scentsense.ensemble import EnsembleModel
+from scentsense.model import CSV, encode, load_data, metrics, split, top_three
 
 NODE = """
 const fs = require("node:fs");
@@ -26,13 +27,14 @@ def check():
     data, labels = load_data(CSV)
     train, test = split(data)
     single = test[~test.nonStereoSMILES.str.contains(".", regex=False)]
-    model = ScentModel().fit(encode(train), train[labels].to_numpy(dtype=float))
+    model = EnsembleModel().fit(encode(train), train[labels].to_numpy(dtype=float))
     code = single.nonStereoSMILES.tolist()
     process = subprocess.run(["node", "-e", NODE], cwd=ROOT, check=True, capture_output=True,
                              input=json.dumps(code), text=True)
     actual = json.loads(process.stdout)
-    expected = model.kernel.matrix(encode(single))
-    scores = expected @ model.coefficients + model.mean
+    query = encode(single)
+    expected = model.kernel.matrix(query)
+    scores = model.score(query, expected)
     indices = top_three(scores)
     assert metrics(scores, single[labels].to_numpy(dtype=int)) == actual["metrics"]
     error = 0

@@ -4,8 +4,10 @@ import unittest
 
 import numpy as np
 
-from scentsense.features import fingerprint
-from scentsense.model import GraphKernel, ScentModel, metrics, top_three
+from scentsense.ensemble import DescriptorTable, EnsembleModel, diversify, label_discount
+from scentsense.evaluation import benchmark_folds
+from scentsense.features import fingerprint, parse, smallest_ring
+from scentsense.model import GraphKernel, ScentModel, metrics, split, top_three
 
 
 class StructureTests(unittest.TestCase):
@@ -19,6 +21,16 @@ class StructureTests(unittest.TestCase):
         self.assertNotEqual(fingerprint("CCCC"), fingerprint("CC(C)C"))
         self.assertNotEqual(fingerprint("c1ccccc1"), fingerprint("C1CCCCC1"))
         self.assertEqual(fingerprint("CCO").paths["C-C-O"], 1)
+
+    def test_ring_sizes_and_pair_counts(self):
+        _, edges = parse("CC1CCC1")
+        self.assertEqual([smallest_ring(edges, i) for i in range(5)], [0, 4, 4, 4, 4])
+        ring = fingerprint("C1CCCCC1")
+        self.assertEqual(len(ring.descriptors), 85)
+        self.assertEqual(ring.basic["1/C:C"], 6)
+        self.assertEqual(ring.basic["3/C:C"], 3)
+        self.assertEqual(sum(ring.pairs.values()), 15)
+        self.assertEqual(fingerprint("CC(C)(C)O"), fingerprint("OC(C)(C)C"))
 
     def test_malformed(self):
         for code in [None, "", "mint", "CO(", "C(C)(C)(C)(C)C", "CC#O", "C[Xx]",
@@ -56,6 +68,43 @@ class TrainingTests(unittest.TestCase):
         self.assertEqual(out.shape, (4, 4))
         self.assertEqual(metrics(out, self.y)["top1"], 1.0)
         np.testing.assert_array_equal(top_three(np.ones(4)), [0, 1, 2])
+
+    def test_terms_fit_on_training_only(self):
+        table = DescriptorTable([self.train[0]] * 50)
+        self.assertIn("C-C-O", table.terms["paths"])
+        query = table.transform([fingerprint("ClCBr")])
+        self.assertNotIn("Br-C-Cl", table.terms["paths"])
+        self.assertGreater(query[45].shape[1], 85)
+        self.assertEqual(query[80].shape[1], 85)
+        self.assertTrue(np.isfinite(query[45]).all())
+
+    def test_repeated_notes_get_discounted_after_first_pick(self):
+        y = np.array([[1., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]])
+        scores = diversify(np.array([[.9, .8, .7, .6]]), label_discount(y))
+        np.testing.assert_array_equal(top_three(scores), [[0, 2, 3]])
+
+    def test_combined_model_keeps_original_label_counts(self):
+        y = self.y.copy()
+        y[0, 1] = 1
+        model = EnsembleModel().fit(self.train, y)
+        scores = model.predict(self.train)
+        self.assertEqual(scores.shape, y.shape)
+        self.assertTrue(np.isfinite(scores).all())
+        np.testing.assert_array_equal(model.targets, y)
+        report = model.explain("OCC", list("abcd"))
+        self.assertEqual(len(report["notes"]), 3)
+        for note in report["notes"]:
+            self.assertEqual(note["count"], y[:, "abcd".index(note["name"])].sum())
+
+    def test_benchmark_preserves_the_original_split_and_covers_all_rows(self):
+        rows = np.arange(4983)
+        groups = list(benchmark_folds(len(rows)))
+        train, test = split(rows)
+        np.testing.assert_array_equal(groups[0][0], train)
+        np.testing.assert_array_equal(groups[0][1], test)
+        for t, v in groups:
+            self.assertFalse(np.intersect1d(t, v).size)
+        np.testing.assert_array_equal(np.sort(np.concatenate([v for _, v in groups])), rows)
 
     def test_metrics_keep_hits_and_precision_separate(self):
         scores = np.array([[.8, .7, .2, .1], [.8, .7, .4, .05]])

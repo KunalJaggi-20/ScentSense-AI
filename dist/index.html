@@ -100,7 +100,7 @@
     <ol class="method">
       <li><strong>Start with one molecule</strong><p>Choose an example or paste a SMILES string. It describes the atoms and bonds in a molecule using text.</p></li>
       <li><strong>Compare structures</strong><p>The code becomes a map of atoms and bonds. The model compares nearby atoms, paths between them, distances and overall features with 3,986 training examples.</p></li>
-      <li><strong>Rank the scent notes</strong><p>The model learned which structural patterns tend to go with each of 138 smell descriptions. Your profile shows the three highest-scoring notes.</p></li>
+      <li><strong>Rank the scent notes</strong><p>Three methods score 138 possible notes. ScentSense combines their scores and gives a little less weight to notes that often appear together when choosing the next two.</p></li>
     </ol>
     <p class="aside">The model estimates how a single molecule might smell. It can’t sample the air or predict a perfume blend.</p>
   </template>
@@ -119,16 +119,17 @@
     <p class="aside">These counts give context. The model uses all 3,986 training examples to calculate its scores.</p>
   </template>
   <template id="model-template">
-    <p>ScentSense uses the <a href="https://github.com/BioMachineLearning/openpom" target="_blank" rel="noopener noreferrer">OpenPOM dataset</a> of 4,983 molecules and 138 possible scent labels. The notebook reserved 997 molecules for testing.</p>
+    <p>ScentSense uses the <a href="https://github.com/BioMachineLearning/openpom" target="_blank" rel="noopener noreferrer">OpenPOM dataset</a> of 4,983 molecules and 138 possible scent labels. The model you’re using trained on 3,986 examples. We kept the same 997 molecules aside for testing across all versions.</p>
     <div class="stats">
       <div><strong id="hit-rate"></strong><span>Hit rate at 3</span></div>
       <div><strong id="precision"></strong><span>Precision at 3</span></div>
     </div>
     <p>At least one prediction matched a recorded label for <strong id="test-count"></strong> test molecules. The first guess matched for <strong id="top-one"></strong>. Precision counts matches across all three guesses.</p>
+    <p>We also split all 4,983 molecules into five groups and trained a separate model with each group left out. The combined hit rate was <strong>90.33%</strong> (4,501 of 4,983). Group results ranged from 88.57% to 92.88%.</p>
     <details><summary>Training and limitations</summary>
-      <p>Version 2 uses kernel ridge regression with four measures of structural similarity. The original text model had an 82.7% hit rate on the same random 80/20 split.</p>
+      <p>Version 3 combines molecular similarity (40%), neural networks (40%) and decision trees (20%). Version 2 used similarity alone and matched at least one note for 876 of the same 997 test molecules.</p>
       <p>The full test includes 28 disconnected records. For connected structures accepted here, the model matched at least one note on <strong id="single-count"></strong> examples.</p>
-      <p>Related molecules can appear in both sets. The model ignores stereochemistry and cannot distinguish some molecules that smell different.</p>
+      <p>We used part of this dataset to choose the settings, so the five-group check is an internal comparison. Related molecules can appear in both training and testing. The model ignores stereochemistry and cannot distinguish some molecules that smell different.</p>
     </details>
     <a class="with-icon source" href="https://github.com/KunalJaggi-20/ScentSense-AI/blob/9853cd83798121fb5083a7c818167f86cc93d2b7/ScentSense_AI.ipynb" target="_blank" rel="noopener noreferrer"><svg class="icon" aria-hidden="true"><use href="#icon-book"/></svg>View the original notebook</a>
   </template>

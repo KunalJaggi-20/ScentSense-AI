@@ -1,6 +1,6 @@
 # ScentSense AI
 
-Enter a **SMILES string** for one molecule to predict three possible scent notes. Version 2 reads the connections between atoms and uses kernel ridge regression to score 138 smell descriptions. The website runs offline.
+Enter a **SMILES string** for one molecule to predict three possible scent notes. Version 3 combines molecular similarity, neural networks and decision trees to rank 138 descriptions. The website runs offline.
 
 ## Try the predictor
 
@@ -14,54 +14,70 @@ For example, enter `CC1CCC(C(C)C)C(O)C1` for menthol. The model returns **mint**
 
 ## How the model works
 
-The [structure parser](scentsense/features.py) turns the code into a graph of atoms and bonds. For instance, `CCO` and `OCC` produce the same graph fingerprint even though the characters appear in a different order.
+The [structure parser](scentsense/features.py) turns the code into a graph of atoms and bonds. For example, `CCO` and `OCC` produce the same fingerprint even though their letters appear in a different order.
 
 ```mermaid
 flowchart TD
-    A["SMILES string"] --> B["Atom and bond graph"]
-    B --> C["Atom neighborhoods"]
-    B --> D["Bond paths"]
-    B --> E["Atom pair distances"]
-    B --> F["Whole molecule features"]
-    C --> G["Average structural similarity"]
-    D --> G
-    E --> G
-    F --> G
-    G --> H["Kernel ridge regression"]
-    H --> I["Three highest scoring notes"]
+    A["One SMILES string"] --> B["Atoms and bonds"]
+    B --> C["Four similarity measures"]
+    B --> D["Pattern counts and 85 measurements"]
+    C --> E["Kernel ridge regression"]
+    D --> F["Neural networks"]
+    D --> G["Decision trees"]
+    E -->|"40%"| H["Combine 138 note scores"]
+    F -->|"40%"| H
+    G -->|"20%"| H
+    H --> I["Choose three notes"]
 ```
 
-The [Python model](scentsense/model.py) compares the query to each of 3,986 training molecules. It averages four measures of similarity with equal weights.
+The [combined model](scentsense/ensemble.py) uses three methods.
 
-| View | Features | Similarity |
-| --- | --- | --- |
-| Atom neighborhoods | Counts of patterns out to two bonds from each atom | Tanimoto on square-root counts |
-| Bond paths | Counts of simple paths one to six bonds long | Sum of minimum counts divided by sum of maximum counts |
-| Atom pairs | Presence of atom types at each shortest-path distance | Jaccard |
-| Whole molecule | 21 features including atom counts, branching, graph diameter and ring information | Gaussian kernel on scaled features |
+| Method | How it scores a molecule |
+| --- | --- |
+| [Kernel ridge regression](scentsense/model.py) | Compare the input with all 3,986 training molecules. Average four similarities based on local atom patterns, paths of up to six bonds, atom pair distances and 21 properties of the graph. Learn coefficients for each scent with regularization of 0.6. |
+| Neural networks | Average six networks with two layers of 128 hidden units. They use 85 graph measurements, including ring sizes and branch counts, plus common patterns such as carbon and oxygen atoms joined by a particular path. |
+| Decision trees | Average 96 Extra Trees and 96 Random Forest trees. Each tree groups examples by asking questions about their structure and reports how often each note occurs in the selected group. |
 
-The model learns a coefficient for each training example and smell label. It fits all labels together with regularization set to 0.6, after subtracting each label’s training frequency. At prediction time it combines the similarities with those coefficients and adds back the label frequencies.
+Molecules with very few recorded labels would otherwise contribute less to training. The kernel scales each label vector by the square root of five divided by the number of recorded notes. Three of the neural networks apply a milder adjustment to the training loss. The other three networks and the tree models use the original labels.
 
-Scores rank the labels. They can exceed 1 and do not represent probabilities or scent intensities. The 15 closest molecules are shown for context only. The original model used a weighted vote from 15 neighbors based on character TF-IDF.
+ScentSense picks the highest-scoring note first. It then gives a small discount to notes often recorded alongside the chosen one and repeats the process for the third pick. This uses label overlap measured on the training examples. The scores can exceed 1 and indicate rank, without measuring probability or intensity. The 15 nearest examples give context in the interface.
 
 ## Measured performance
 
-The original and new models use the **same 997 held-out rows** of the OpenPOM dataset. The split is random, with 20% reserved for testing and seed 42. The label text and recorded tags of the test molecules are excluded from training.
+**The original test gives an 88.57% top-three hit rate.** A molecule counts as a hit if at least one of the three predictions appears in its recorded labels. Precision at 3 counts each prediction separately. The first-guess column counts only the top prediction.
 
-| Method | First guess correct | At least one correct in top 3 | Correct individual guesses |
+All three versions use the same 997 test molecules from OpenPOM. We reserved 20% at random with seed 42 and trained on the other 3,986 molecules. The website uses this split.
+
+| Model | First guess correct | At least one match in three | Precision at 3 |
 | --- | ---: | ---: | ---: |
-| Original text neighbors | 64.6% | 82.7% (825/997) | 49.9% (1,493/2,991) |
-| Structure + kernel ridge | **70.5%** | **87.9% (876/997)** | **56.6% (1,692/2,991)** |
+| V1 · SMILES text and 15 neighbors | 64.59% | 82.75% (825/997) | 49.92% (1,493/2,991) |
+| V2 · Structural similarity | 70.51% | 87.86% (876/997) | 56.57% (1,692/2,991) |
+| V3 · Combined model | **72.42%** | **88.57% (883/997)** | **58.24% (1,742/2,991)** |
 
-The model got at least one label right for **51 more molecules** and made **199 more correct individual guesses**. A hit means one or more of the three notes was recorded. Precision at 3 counts each of the three guesses individually. Some molecules improved and others regressed. For example, the original third guess for menthol was cooling, which did match.
+Compared with V2, the first guess matched for 19 more molecules and the three guesses produced 50 more individual matches. The top-three hit count rose by seven. Reaching 90% requires 898 hits, 15 more than V3 achieved. The paired 95% bootstrap interval for the change in hit rate spans −0.30 to +1.71 percentage points, so the seven extra hits alone leave uncertainty about the size of the improvement.
 
-The test includes 28 disconnected records such as salts to preserve the original comparison. On the **969 connected test structures** accepted by the website, the hit rate increased from 82.9% to 88.0% and precision at 3 increased from 50.6% to 57.4%. The [cross-runtime check](tests/check_browser.py) compares all 969 predictions and neighbor counts against Python.
+The original test includes 28 disconnected records such as salts. On the **969 connected structures** accepted by the website, V3 had 859 hits (88.65%) and 1,718 correct guesses (59.10%). The [browser check](tests/check_browser.py) compares all 969 results, scores and neighbor counts with Python.
 
-During development, five-fold validation on the 3,986 training rows gave 83.5% and 89.2% hit rates for the original and new models respectively. Precision at 3 was 49.1% and 56.1%. The validation folds shuffle with seed 19 and refit shared features and weights on each fold. Model settings were chosen on training data. The benchmark has been used before. It is not an independent external evaluation.
+### Why the percentage varies
+
+We chose the settings using five-fold validation on the **3,986 training rows only**, with shuffle seed 19. We fitted the vocabulary, scaling, label overlap and weights separately in each fold. The top-three hit rates were 83.52% for V1, 89.16% for V2 and 90.72% for V3.
+
+We then fixed the settings and ran a second check across all **4,983 molecules**. The first group is exactly the original test set. Each of the other groups also gets a model trained on the remaining four groups. Every molecule contributes one prediction made while it was left out.
+
+| Test group | V2 hit rate | V3 hit rate | V3 hits |
+| --- | ---: | ---: | ---: |
+| 1 · Original test | 87.86% | 88.57% | 883/997 |
+| 2 | 90.17% | 90.97% | 907/997 |
+| 3 | 91.37% | 92.88% | 926/997 |
+| 4 | 88.25% | 89.86% | 895/996 |
+| 5 | 88.05% | 89.36% | 890/996 |
+| **Combined** | **89.14%** | **90.33%** | **4,501/4,983** |
+
+This broader result is an internal comparison. Some rows contributed to earlier model selection and the original test set has been used to evaluate earlier versions. Performance on a completely new collection of molecules remains unknown. See the [saved evaluation](docs/benchmark.json) for exact counts and intervals.
 
 ## Run the notebook
 
-Open the project root in your editor and keep the [scentsense](scentsense) package beside [ScentSense_AI.ipynb](ScentSense_AI.ipynb). The notebook includes training, validation, test results and an editable prediction in **step 7**.
+Open the project root in your editor and keep the [scentsense](scentsense) and [docs](docs) folders beside [ScentSense_AI.ipynb](ScentSense_AI.ipynb). The notebook includes training, validation, test results and an editable prediction in **step 7**.
 
 With the existing Anaconda installation on macOS, run either of these from the project root.
 
@@ -97,15 +113,19 @@ The notebook uses a local copy of `curated_GS_LF_merged_4983.csv` when available
 
 ### Reproduce the results and update the website
 
-The first command prints five-fold validation, held-out metrics and paired bootstrap intervals for the improvement. The second refits on the training rows and exports numerical data to the website. The third creates a single HTML file for offline use.
+The notebook reads the two five-fold reports from the saved evaluation unless you set `rerun_folds = True`. It always trains the website model and scores the 997 test molecules.
+
+The first command recomputes the full report, including the paired bootstrap intervals for V3 versus V2. Omit `--all-folds` to skip the second five-group check. The second command refits the website model and exports its numerical data. The third creates a standalone offline HTML file.
 
 ```bash
-python -m scentsense.evaluation
+python -m scentsense.evaluation --all-folds
 python tools/export_model.py
 python tools/preview.py
 ```
 
-The browser uses [structure.js](dist/structure.js) and [predictor.js](dist/predictor.js). It stores the fitted coefficients as 32-bit floats. To run the tests, use Python and Node.js 20 or newer.
+The browser uses [structure.js](dist/structure.js) and [predictor.js](dist/predictor.js). It stores learned weights as 32-bit floats and uses training row indices to reconstruct the values at tree leaves. The standalone preview is about 22 MB.
+
+The saved results used NumPy 2.4.6, SciPy 1.18.0 and scikit-learn 1.9.0. Retraining with different versions or CPU math libraries may produce small differences. For the browser comparison, regenerate the export and run the check in the same environment. Use Python and Node.js 20 or newer for the tests.
 
 ```bash
 python -m unittest discover -s tests

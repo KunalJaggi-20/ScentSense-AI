@@ -7,6 +7,8 @@ Interactive use is restricted to one connected structure.
 
 from collections import Counter
 from dataclasses import dataclass
+from itertools import combinations
+from math import sqrt
 import re
 
 TOKEN = re.compile(
@@ -22,8 +24,10 @@ SYNTAX = "Check the atoms, bonds and parentheses in your SMILES string."
 class Fingerprint:
     circular: Counter
     paths: Counter
-    pairs: set
+    pairs: Counter
     summary: list
+    basic: Counter
+    descriptors: list
 
 
 def atom_name(token):
@@ -129,10 +133,11 @@ def fingerprint(smiles, *, dataset=False):
                     leaves.append(j)
 
     # Each atom starts with its type, degree, extra bond order and core flag.
-    kinds = []
+    codes = []
     for i, name in enumerate(atoms):
         extra = sum({"=": 1, "#": 2}.get(b, 0) for _, b in edges[i])
-        kinds.append(f"{name}{degree[i]}{extra}" + ("r" if core[i] >= 2 else ""))
+        codes.append(f"{name}{degree[i]}{extra}")
+    kinds = [code + ("r" if core[i] >= 2 else "") for i, code in enumerate(codes)]
     circular = Counter(kinds)
     tokens = kinds
     for _ in range(2):
@@ -142,7 +147,8 @@ def fingerprint(smiles, *, dataset=False):
         ]
         circular.update(tokens)
 
-    paths, pairs = Counter(), set()
+    paths, pairs, basic = Counter(), Counter(), Counter()
+    matrix = [[0] * n for _ in atoms]
     diameter = 0
     for root in range(n):
         # Shortest distances between atom types, independent of traversal order.
@@ -154,7 +160,10 @@ def fingerprint(smiles, *, dataset=False):
                     queue.append(j)
         for i, distance in distances.items():
             if i > root:
-                pairs.add(str(distance) + "/" + ":".join(sorted((kinds[root], kinds[i]))))
+                matrix[root][i] = matrix[i][root] = distance
+                prefix = str(distance) + "/"
+                pairs[prefix + ":".join(sorted((kinds[root], kinds[i])))] += 1
+                basic[prefix + ":".join(sorted((atoms[root], atoms[i])))] += 1
                 diameter = max(diameter, distance)
 
         # Count each simple path of 1–6 bonds once, using its canonical direction.
@@ -183,4 +192,78 @@ def fingerprint(smiles, *, dataset=False):
         sum(degree) / 2 - n + 1 + fragments, diameter, counts["C"] / n,
         aromatic / n, hetero / n, fragments,
     ]
-    return Fingerprint(circular, paths, pairs, summary)
+    descriptors = describe(atoms, edges, degree, codes, matrix, summary)
+    return Fingerprint(circular, paths, pairs, summary, basic, descriptors)
+
+
+def smallest_ring(edges, root):
+    """Shortest path between two neighbors with the center removed, plus two."""
+    lengths = []
+    for (start, _), (end, _) in combinations(edges[root], 2):
+        seen = {root: -1, start: 0}
+        queue = [start]
+        for i in queue:
+            if i == end:
+                lengths.append(seen[i] + 2)
+                break
+            for j, _ in edges[i]:
+                if j not in seen:
+                    seen[j] = seen[i] + 1
+                    queue.append(j)
+    return min(lengths, default=0)
+
+
+def describe(atoms, edges, degree, codes, matrix, summary):
+    """85 count and distance features for the trees and neural networks.
+
+    These are graph measurements, including approximations such as flexible
+    single bonds. Distances between disconnected components are stored as zero.
+    Keep the order in sync with describe() in dist/structure.js.
+    """
+    n = len(atoms)
+    indices = set(range(n))
+    carbon = {i for i in indices if atoms[i] in {"C", "c"}}
+    aliphatic = {i for i in indices if atoms[i] == "C"}
+    hetero = indices - carbon
+    polar = {i for i in indices if atoms[i] in {"O", "N", "n", "o", "nH"}}
+    aromatic = {i for i in indices if atoms[i][0].islower()}
+    terminal = {i for i in indices if degree[i] == 1}
+    branch = {i for i in indices if degree[i] > 2}
+    single = {i for i in indices if all(b == "-" for _, b in edges[i])}
+    unsat = indices - single - aromatic
+    attached = {i for i in indices if any(j in hetero for j, _ in edges[i])}
+    methyl = aliphatic & terminal & single
+    rings = [smallest_ring(edges, i) for i in range(n)]
+    cyclic = {i for i in indices if rings[i]}
+    flexible = sum(i < j and degree[i] >= 2 and degree[j] >= 2 and b == "-"
+                   and (not rings[i] or not rings[j])
+                   for i, neighbors in enumerate(edges) for j, b in neighbors)
+    environments = {(atoms[i], tuple(sorted(b + atoms[j] for j, b in edges[i])))
+                    for i in indices}
+    total = sum(map(sum, matrix))
+    mean = total / (n * n)
+    variance = sum(x*x for row in matrix for x in row) / (n * n) - mean**2
+    values = [
+        n, len(carbon), len(hetero), len(aliphatic), len(aromatic), len(unsat), len(polar),
+        summary[2], summary[4], summary[3], len(hetero & terminal & single),
+        len((hetero & terminal) - single), len(hetero - terminal), len(attached & carbon),
+        len(aliphatic & single), len(methyl), len(terminal), len(branch), degree.count(4),
+        len(cyclic), flexible, summary[15], summary[16], len((aliphatic & unsat) - attached),
+        len(aliphatic & unsat & attached), len(aliphatic & cyclic), len(hetero & cyclic),
+        len(hetero - polar),
+        *(rings.count(size) for size in (3, 4, 5, 6)), sum(size > 6 for size in rings),
+        len(terminal & carbon), len(branch & carbon),
+        sum(degree[i] == 2 for i in single & carbon), len(set(codes)), len(environments),
+        len(environments)/n, flexible/n, summary[20], mean, min(map(max, matrix)),
+        sqrt(max(0., variance)), total/2,
+    ]
+    for group in (hetero, terminal, methyl, branch, polar, aromatic, cyclic, unsat):
+        if not group:
+            values.extend([0] * 5)
+            continue
+        rows = [matrix[i] for i in group]
+        nearest = list(map(min, zip(*rows)))
+        values.extend([max(map(max, rows)), sum(map(sum, rows)) / (n * len(group)),
+                       max(row[j] for row in rows for j in group),
+                       sum(nearest) / n, max(nearest)])
+    return values

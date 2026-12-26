@@ -1,6 +1,5 @@
 """Train and evaluate a multi-label kernel ridge model for ScentSense."""
 
-from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -29,7 +28,8 @@ def load_data(source=None):
     labels = data.columns.drop(["nonStereoSMILES", "descriptors"]).to_numpy(dtype=str)
     codes = data["nonStereoSMILES"]
     if (len(data) != 4983 or len(labels) != 138 or codes.isna().any()
-            or not codes.is_unique or not data[labels].isin([0, 1]).all().all()):
+            or not codes.is_unique or not data[labels].isin([0, 1]).all().all()
+            or not data[labels].any(axis=1).all()):
         raise ValueError("Expected the 4,983-row, 138-label OpenPOM dataset.")
     return data, labels
 
@@ -126,12 +126,17 @@ class ScentModel:
         self.warning_threshold = float(np.quantile(similarity.max(axis=1), 0.05))
         return self
 
+    def score(self, query, similarity):
+        return similarity @ self.coefficients + self.mean
+
     def predict(self, query):
-        return self.kernel.matrix(query) @ self.coefficients + self.mean
+        return self.score(query, self.kernel.matrix(query))
 
     def explain(self, smiles, labels):
-        similar = self.kernel.matrix([fingerprint(smiles)])[0]
-        scores = similar @ self.coefficients + self.mean
+        query = [fingerprint(smiles)]
+        similarity = self.kernel.matrix(query)
+        scores = self.score(query, similarity)[0]
+        similar = similarity[0]
         indices = top_three(scores)
         nearest = np.argsort(-np.round(similar, 10), kind="stable")[:15]
         counts = self.targets[nearest].sum(axis=0)

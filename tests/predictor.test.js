@@ -10,11 +10,11 @@ const predict = globalThis.predictScent;
 
 // Scores computed by the Python model. The browser stores float32 coefficients.
 const references = [
-  ["CC1CCC(C(C)C)C(O)C1", ["mint", "herbal", "floral"], [.783586809, .579043989, .332917199], false],
-  ["CC(C)Oc1cc(C=O)ccc1O", ["vanilla", "sweet", "creamy"], [.760363066, .695902730, .469959329], false],
-  ["CC(C)=CCCC(C)=CCO", ["floral", "sweet", "green"], [.862801007, .658540238, .619653426], false],
-  ["COc1cc(C=O)ccc1O", ["vanilla", "sweet", "creamy"], [1.042340312, .989845323, .450444696], true],
-  ["C=C(C)C1CC=C(C)CC1", ["herbal", "sweet", "citrus"], [.923165300, .817524414, .812487198], true],
+  ["CC1CCC(C(C)C)C(O)C1", ["mint", "herbal", "floral"], [0.854446759, 0.549333306, 0.268346824], false],
+  ["CC(C)Oc1cc(C=O)ccc1O", ["vanilla", "sweet", "creamy"], [0.825846843, 0.670809427, 0.425244442], false],
+  ["CC(C)=CCCC(C)=CCO", ["floral", "sweet", "citrus"], [0.760757616, 0.456832358, 0.443098082], false],
+  ["COc1cc(C=O)ccc1O", ["vanilla", "sweet", "creamy"], [1.00678149, 0.852279574, 0.464036688], true],
+  ["C=C(C)C1CC=C(C)CC1", ["herbal", "citrus", "terpenic"], [0.779202219, 0.737634375, 0.638543174], true],
 ];
 
 for (const [input, names, scores, trainingMatch] of references) {
@@ -54,8 +54,10 @@ test("rejects common typos, impossible bonds and disconnected structures", () =>
 });
 
 test("metadata refers to the evaluated holdout", () => {
-  assert.equal(scentMetrics.all.hits, 876);
+  assert.equal(scentMetrics.all.hits, 883);
   assert.equal(scentMetrics.all.molecules, 997);
-  assert.equal(scentMetrics.connected.hits, 853);
+  assert.equal(scentMetrics.all.top1, 722 / 997);
+  assert.equal(scentMetrics.all.precision3, 1742 / 2991);
+  assert.equal(scentMetrics.connected.hits, 859);
   assert.equal(scentMetrics.connected.molecules, 969);
 });
