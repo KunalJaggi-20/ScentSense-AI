@@ -1,5 +1,6 @@
 # The notebook loads the OpenPOM CSV directly on a fresh clone.
 curated_GS_LF_merged_4983.csv
+/evaluation.json
 
 # Local notebook state and environments
 .ipynb_checkpoints/
