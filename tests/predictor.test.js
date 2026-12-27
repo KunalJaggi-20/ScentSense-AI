@@ -54,6 +54,9 @@ test("rejects common typos, impossible bonds and disconnected structures", () =>
 });
 
 test("metadata refers to the evaluated holdout", () => {
+  const report = require("../docs/benchmark.json").test;
+  assert.deepEqual(scentMetrics.all, report.all.ensemble);
+  assert.deepEqual(scentMetrics.connected, report.connected.ensemble);
   assert.equal(scentMetrics.all.hits, 883);
   assert.equal(scentMetrics.all.molecules, 997);
   assert.equal(scentMetrics.all.top1, 722 / 997);
